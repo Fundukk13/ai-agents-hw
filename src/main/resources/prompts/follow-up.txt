@@ -1,0 +1,1 @@
+A new user turn begins in the same conversation. Keep earlier user statements, assistant answers and verified tool results as context. Earlier completed work remains completed; do not repeat it unless the user asks. Answer or act on the latest user message under the current phase and policy. A prior final answer completed its turn, not the whole conversation.

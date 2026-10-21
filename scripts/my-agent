@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+
+project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+application="$project_dir/build/install/ai-agents/bin/ai-agents"
+
+if [[ ! -x "$application" ]]; then
+    printf 'Сначала установите агент: %s/scripts/install-my-agent.sh\n' "$project_dir" >&2
+    exit 1
+fi
+
+if [[ -z "${JAVA_HOME:-}" && -x /usr/libexec/java_home ]]; then
+    JAVA_HOME="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
+    if [[ -n "$JAVA_HOME" ]]; then export JAVA_HOME; else unset JAVA_HOME; fi
+fi
+
+export OPENAI_BASE_URL="${OPENAI_BASE_URL:-http://127.0.0.1:11434/v1/}"
+export OPENAI_API_KEY="${OPENAI_API_KEY:-ollama}"
+export OPENAI_MODEL="${OPENAI_MODEL:-gpt-oss:20b}"
+export OPENAI_REASONING_EFFORT="${OPENAI_REASONING_EFFORT:-low}"
+
+export MY_AGENT_HOME="${MY_AGENT_HOME:-$project_dir}"
+
+exec "$application" "$@"
