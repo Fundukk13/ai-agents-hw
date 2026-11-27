@@ -44,3 +44,12 @@ tasks.register<JavaExec>("runLocal") {
     environment("OPENAI_REASONING_EFFORT", "low")
     standardInput = System.`in`
 }
+
+tasks.register<JavaExec>("runWeb") {
+    group = "application"
+    description = "Run the local web interface"
+    dependsOn(tasks.named("installDist"))
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("edu.hse.agent.web.WebMainKt")
+    jvmArgs(application.applicationDefaultJvmArgs)
+}

@@ -50,6 +50,7 @@ class AgentLoop(
     private val journal: EventJournal? = null,
     private val extensions: ExtensionConfig? = null,
     private val sessionId: String? = null,
+    private val requireSafeMode: Boolean = false,
 ) {
     private val taskManager = TaskManager()
     private val budgets = BudgetManager()
@@ -157,12 +158,14 @@ class AgentLoop(
         id: String,
         approve: Boolean,
         reason: String,
+        expectedCallId: String? = null,
     ): RunState =
         store.locked(id) {
             val state = store.load(id)
             require(state.status == RunStatus.WAITING_ACTION) { "Run is not waiting for action approval" }
             val record = state.calls.getValue(state.batch[state.batchIndex].id)
             require(record.status == CallStatus.WAITING_CONFIRMATION)
+            require(expectedCallId == null || record.call.id == expectedCallId) { "Tool call changed before approval" }
             state.decisions += Decision("action", record.call.id, if (approve) "approve" else "reject", reason)
             event(state, if (approve) "tool_approved" else "tool_refused") {
                 put("tool", record.call.name)
@@ -230,8 +233,7 @@ class AgentLoop(
                     require(Schemas.definition(record.call.name).repeatable) { "Tool is not safely repeatable; choose fail or abort" }
                     record.status = CallStatus.PENDING
                     record.retryPending = true
-
-                    record.approved = true
+                    record.approved = false
                     state.status = RunStatus.RUNNING
                 }
 
@@ -276,6 +278,10 @@ class AgentLoop(
             }
 
     private fun advance(state: RunState): RunState {
+        if (requireSafeMode && state.mode != Mode.SAFE) {
+            state.mode = Mode.SAFE
+            store.save(state)
+        }
         if (state.status != RunStatus.RUNNING) return state
         val result =
             RunExtensions(extensions, state, journal).use { extra ->
@@ -399,7 +405,8 @@ class AgentLoop(
                     }
                     continue
                 }
-                if (checked.confirmation && !current.approved) {
+                if (checked.confirmation && !hasActionApproval(state, current)) {
+                    current.approved = false
                     current.status = CallStatus.WAITING_CONFIRMATION
                     state.status = RunStatus.WAITING_ACTION
                     store.save(state)
@@ -561,6 +568,18 @@ class AgentLoop(
     ) {
         record.result = boundedResult(state, result)
         record.status = CallStatus.DONE
+    }
+
+    private fun hasActionApproval(
+        state: RunState,
+        record: CallRecord,
+    ): Boolean {
+        if (!record.approved) return false
+        val decision =
+            state.decisions.lastOrNull {
+                it.target == record.call.id && (it.kind == "action" || it.kind == "recovery")
+            }
+        return decision?.kind == "action" && decision.choice == "approve"
     }
 
     private fun appendTaskReferences(state: RunState) {

@@ -128,7 +128,9 @@ class RunExtensions(
             }
 
             install.name -> {
-                val result = requireNotNull(market).invoke("install", args.string("name"))
+                val name = args.string("name")
+                require(name !in config?.disabledSkills.orEmpty()) { "Skill is disabled: $name" }
+                val result = requireNotNull(market).invoke("install", name)
                 val skill = installedSkill(result.getValue("skill").jsonObject)
                 if (state.skills.none { it.name == skill.name }) {
                     state.skills += skill
@@ -202,7 +204,7 @@ class RunExtensions(
                     skillError(journal, state, "market", e.message.orEmpty())
                 }
             }
-            state.skills += skills.values
+            state.skills += skills.values.filterNot { it.name in config.disabledSkills }
             state.skills.forEach { journal?.record(state, "skill_discovered", skillMetadata(it)) }
             state.messages +=
                 Message(

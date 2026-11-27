@@ -142,7 +142,7 @@ class InteractiveSessionTest {
     fun `saved run can be resumed from the prompt`() {
         val commands = mutableListOf<Command>()
         run(listOf("/resume saved-id", "/exit"), listOf(state(RunStatus.COMPLETED)), commands)
-        assertEquals(ResumeCommand("saved-id", start.stateDirectory, null), commands.single())
+        assertEquals(ResumeCommand("saved-id", start.stateDirectory, null, requireSafeMode = true), commands.single())
     }
 
     @Test
@@ -212,7 +212,7 @@ class InteractiveSessionTest {
     fun `plan toggle does not change a resumed run`() {
         val commands = mutableListOf<Command>()
         run(listOf("/plan on", "/resume saved-id", "/exit"), listOf(state(RunStatus.COMPLETED)), commands)
-        assertEquals(ResumeCommand("saved-id", start.stateDirectory, null), commands.single())
+        assertEquals(ResumeCommand("saved-id", start.stateDirectory, null, requireSafeMode = true), commands.single())
     }
 
     @Test

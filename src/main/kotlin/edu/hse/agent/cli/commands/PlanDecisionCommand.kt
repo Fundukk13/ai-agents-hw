@@ -10,9 +10,10 @@ data class PlanDecisionCommand(
     val approved: Boolean,
     val reason: String,
     val crashAfter: String?,
+    val requireSafeMode: Boolean = false,
 ) : Command {
     override fun execute(context: CommandContext): CommandResult {
-        val runtime = context.createRuntime(stateDirectory, crashAfter)
+        val runtime = context.createRuntime(stateDirectory, crashAfter, requireSafeMode)
         return CommandResult.State(runtime.planDecision(runId, approved, reason))
     }
 }

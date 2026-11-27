@@ -165,7 +165,7 @@ class Market:
             self.event("installed", name=name, source=active["source"], version=active["version"], revision=active["revision"])
             return {"status": "installed", "skill": active}
 
-    def refresh(self, force=False):
+    def refresh(self, force=False, evaluate=False):
         if not self.source["check"] and not force:
             return {"status": "check_disabled"}
         with self.lock("refresh"):
@@ -181,10 +181,10 @@ class Market:
                 state["seen"].update({entry["name"]: entry["revision"] for entry in catalog})
                 self.save(state)
             self.event("checked", source=self.source["name"], new_skills=novelties, count=len(catalog))
-            updates = [self.update(entry) for entry in catalog]
+            updates = [self.update(entry, evaluate) for entry in catalog]
             return {"status": "checked", "new_skills": novelties, "updates": [update for update in updates if update is not None]}
 
-    def update(self, entry):
+    def update(self, entry, evaluate=False):
         name, revision = entry["name"], entry["revision"]
         with self.lock():
             state = self.state()
@@ -198,7 +198,7 @@ class Market:
             detail = {"name": name, "source": entry["source"], "old_revision": old["revision"], "new_revision": revision,
                       "old_version": old["version"], "new_version": entry["version"]}
             self.event("update_detected", **detail)
-            if not self.source["auto_update"]:
+            if not self.source["auto_update"] and not evaluate:
                 return {"status": "auto_update_disabled"} | detail
             try:
                 candidate = self.package(entry)
@@ -260,6 +260,7 @@ def main():
     parser.add_argument("command", choices=("refresh", "search", "install", "installed", "rollback"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--evaluate", action="store_true", help="Explicitly evaluate available updates")
     args = parser.parse_args()
     try:
         market = Market(args.config)
@@ -268,7 +269,7 @@ def main():
                 raise ValueError(f"{args.command} requires an argument")
             result = getattr(market, args.command)(args.value)
         elif args.command == "refresh":
-            result = market.refresh(args.force)
+            result = market.refresh(args.force, args.evaluate)
         else:
             result = market.installed()
         print(json.dumps(result, ensure_ascii=False))

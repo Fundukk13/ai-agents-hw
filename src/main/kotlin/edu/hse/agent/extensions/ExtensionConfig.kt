@@ -18,6 +18,8 @@ data class ExtensionSettings(
     val mcpServers: List<McpServerConfig> = emptyList(),
     val marketConfig: String? = null,
     val marketScript: String = "scripts/market.py",
+    val disabledSkills: Set<String> = emptySet(),
+    val mcpDirectory: String? = null,
 )
 
 class ExtensionConfig(
@@ -39,8 +41,9 @@ class ExtensionConfig(
             ?.takeIf {
                 skillsEnabled && environment("AGENT_MARKET_DISABLED") != "1"
             }?.let { MarketClient(root.resolve(settings.marketScript), root.resolve(it)) }
+    val disabledSkills = settings.disabledSkills
     val servers = settings.mcpServers
-    val directory: Path = root
+    val directory: Path = settings.mcpDirectory?.let(root::resolve) ?: root
 
     init {
         require(servers.map { it.name }.distinct().size == servers.size) { "Duplicate MCP server name" }

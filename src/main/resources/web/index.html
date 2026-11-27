@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Агент · Учебный трекер</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="identity" href="/"><span class="mark" aria-hidden="true">А</span><span>Агент<span class="identity-sub">Учебный трекер</span></span></a>
+    <nav aria-label="Разделы">
+      <button class="nav current" type="button" data-page="chat"><span aria-hidden="true">◫</span> Диалог</button>
+      <button class="nav" type="button" data-page="settings"><span aria-hidden="true">◈</span> Подключения</button>
+      <button class="nav" type="button" data-page="eval"><span aria-hidden="true">▥</span> Проверки eval</button>
+    </nav>
+    <section class="history" aria-label="История">
+      <div class="history-head"><span>СЕССИИ</span><button class="new" type="button" id="new-run" aria-label="Новый диалог">+</button></div>
+      <div id="runs"></div>
+    </section>
+    <footer class="sidebar-foot"><i></i><span>Локальный runtime<small id="model">Подключение…</small></span></footer>
+  </aside>
+
+  <main>
+    <header class="topbar"><span>Рабочая область <b>/</b> <strong id="crumb">Диалог</strong></span><span class="safe"><i></i> SAFE</span></header>
+
+    <section id="chat" class="page">
+      <header class="page-head">
+        <div><p class="eyebrow">УЧЕБНЫЙ ТРЕКЕР</p><h1>Диалог с агентом</h1></div>
+        <span class="chip" id="run-status">Новая сессия</span>
+      </header>
+      <div class="chat-grid">
+        <section class="card conversation" aria-label="Переписка">
+          <div class="card-title"><div><h2>Переписка</h2><p id="run-reference">Начните с задачи для агента</p></div></div>
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <div id="approval" class="approval" hidden></div>
+          <form id="chat-form">
+            <label class="sr-only" for="prompt">Сообщение агенту</label>
+            <textarea id="prompt" rows="2" placeholder="Опишите задачу или задайте уточнение…" required></textarea>
+            <div class="composer-footer"><span>Запись и внешние вызовы требуют разрешения</span><button class="primary" type="submit">Отправить <span aria-hidden="true">↑</span></button></div>
+          </form>
+        </section>
+        <aside class="details">
+          <section class="card stats">
+            <div class="card-title"><div><h2>Расход сессии</h2><p>Данные usage от модели</p></div></div>
+            <div id="metrics" class="metrics"></div>
+            <details><summary>Токены и вызовы по инструментам</summary><pre id="stats-output"></pre></details>
+          </section>
+          <section class="card activity">
+            <div class="card-title"><div><h2>Журнал событий</h2><p>Скиллы, MCP, результаты и ошибки</p></div><span class="count" id="events-count">0</span></div>
+            <div id="events" class="event-list"></div>
+          </section>
+          <section class="card doctor">
+            <div class="card-title"><div><h2>Доктор сессии</h2><p>Проверка по событиям журнала</p></div><button id="show-doctor" type="button" class="secondary">Разобрать</button></div>
+            <pre id="doctor-output" hidden></pre>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section id="settings" class="page" hidden>
+      <header class="page-head"><div><p class="eyebrow">КОНФИГУРАЦИЯ</p><h1>Подключения</h1></div><button type="button" class="primary" data-action="save-settings">Сохранить настройки</button></header>
+      <div class="settings-grid">
+        <section class="card form-card">
+          <h2>Скиллы</h2>
+          <p class="muted">Настройки выбора скиллов действуют в новых диалогах.</p>
+          <label for="skill-roots">Папки скиллов, по одной на строку</label>
+          <textarea id="skill-roots" rows="2"></textarea>
+          <div id="skills" class="settings-list"></div>
+        </section>
+        <section class="card form-card">
+          <div class="inline spread"><h2>MCP-серверы</h2><button type="button" class="secondary" data-action="add-server">Добавить</button></div>
+          <p class="muted">Подключайте доверенные stdio-процессы. Укажите разрешённые имена инструментов.</p>
+          <div id="servers"></div>
+          <button type="button" class="secondary" data-action="inspect">Проверить соединение и инструменты</button>
+          <div id="mcp-tools" class="settings-list"></div>
+        </section>
+        <section class="card form-card market-card">
+          <div class="inline spread"><div><h2>Маркет скиллов</h2><p class="muted">Источник, новинки, сравнение и откат</p></div><div class="inline"><button type="button" class="secondary" data-action="marketRefresh">Проверить каталог</button><button type="button" class="primary" data-action="marketCompare">Сравнить версии</button></div></div>
+          <div class="two-fields"><label>Корень маркета<input id="market-root"></label><label>Каталог<input id="catalog" list="catalogs"><datalist id="catalogs"><option value="v1/catalog.json"><option value="v2/catalog.json"></datalist></label></div>
+          <div class="inline checks"><label><input type="checkbox" id="market-check"> Проверять при запуске</label><label><input type="checkbox" id="auto-update"> Автообновление после eval</label></div>
+          <form id="market-search" class="inline search"><label class="sr-only" for="market-query">Поиск скилла</label><input id="market-query" placeholder="Поиск скиллов в каталоге"><button type="submit" class="secondary">Найти</button></form>
+          <div id="market-results"></div>
+          <div class="two-fields market-detail">
+            <div><h3>Установленные</h3><div id="installed" class="settings-list"></div></div>
+            <div><h3>Новинки и решения</h3><div id="market-events" class="event-list"></div></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="eval" class="page" hidden>
+      <header class="page-head">
+        <div><p class="eyebrow">КАЧЕСТВО АГЕНТА</p><h1>Проверки eval</h1></div>
+        <div class="inline"><button type="button" class="secondary" data-action="marketCompare">Сравнить версии</button><button type="button" class="primary" data-action="eval">Запустить A/B</button></div>
+      </header>
+      <section class="card form-card">
+        <label for="report-select">Отчёт</label><select id="report-select"></select>
+        <div id="eval-result"></div>
+        <div id="trial-detail" hidden></div>
+      </section>
+    </section>
+    <div id="notice" role="status" hidden></div>
+  </main>
+</body>
+</html>

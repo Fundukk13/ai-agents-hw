@@ -4,6 +4,7 @@ import edu.hse.agent.extensions.EventJournal
 import edu.hse.agent.extensions.EventReport
 import edu.hse.agent.extensions.ExtensionConfig
 import edu.hse.agent.llm.CompatibleModelClient
+import edu.hse.agent.models.RunState
 import edu.hse.agent.runtime.AgentLoop
 import edu.hse.agent.runtime.SimulatedCrash
 import edu.hse.agent.storage.RunRepository
@@ -60,6 +61,8 @@ class CommandContext(
     fun createRuntime(
         directory: Path,
         crashAfter: String?,
+        requireSafeMode: Boolean = false,
+        onCreated: (RunState) -> Unit = {},
     ): AgentLoop {
         val model =
             CompatibleModelClient(
@@ -72,10 +75,14 @@ class CommandContext(
             store(directory),
             model,
             afterExecute = { if (it.name == crashAfter) throw SimulatedCrash() },
-            onCreated = { output("run_id=${it.runId}") },
+            onCreated = { state ->
+                output("run_id=${state.runId}")
+                onCreated(state)
+            },
             journal = EventJournal(directory, listOfNotNull(environment("OPENAI_API_KEY")), output),
             extensions = extensions,
             sessionId = sessionId,
+            requireSafeMode = requireSafeMode,
             onProgress = { state, event ->
                 output("$event\n${BudgetRenderer().render(state.budget)}")
                 if (state.tasks.isNotEmpty()) output(TaskRenderer().render(state.tasks))

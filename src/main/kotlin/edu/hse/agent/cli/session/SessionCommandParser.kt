@@ -86,7 +86,10 @@ class SessionCommandParser {
 
             "/resume" -> {
                 reference(argument, options, current).let {
-                    SessionAction.Execute(ResumeCommand(it.first, it.second, options.crashAfter), it.second)
+                    SessionAction.Execute(
+                        ResumeCommand(it.first, it.second, options.crashAfter, requireSafeMode = options.mode == Mode.SAFE),
+                        it.second,
+                    )
                 }
             }
 
@@ -237,7 +240,12 @@ class SessionCommandParser {
                 when (answer) {
                     "y", "yes", "д", "да" -> {
                         SessionAction.Execute(
-                            ResumeCommand(current.state.runId, current.directory, options.crashAfter),
+                            ResumeCommand(
+                                current.state.runId,
+                                current.directory,
+                                options.crashAfter,
+                                requireSafeMode = options.mode == Mode.SAFE,
+                            ),
                             current.directory,
                         )
                     }
@@ -292,9 +300,23 @@ class SessionCommandParser {
         val explanation = reason.ifBlank { InteractiveTexts[if (approved) "approvedReason" else "rejectedReason"] }
         val command =
             if (plan) {
-                PlanDecisionCommand(run.state.runId, run.directory, approved, explanation, options.crashAfter)
+                PlanDecisionCommand(
+                    run.state.runId,
+                    run.directory,
+                    approved,
+                    explanation,
+                    options.crashAfter,
+                    requireSafeMode = options.mode == Mode.SAFE,
+                )
             } else {
-                ActionDecisionCommand(run.state.runId, run.directory, approved, explanation, options.crashAfter)
+                ActionDecisionCommand(
+                    run.state.runId,
+                    run.directory,
+                    approved,
+                    explanation,
+                    options.crashAfter,
+                    requireSafeMode = options.mode == Mode.SAFE,
+                )
             }
         return SessionAction.Execute(command, run.directory)
     }
@@ -309,7 +331,14 @@ class SessionCommandParser {
         require(choice in setOf("retry", "fail", "abort")) { InteractiveTexts["invalidRecovery"] }
         val reference = reference(parts.getOrNull(1).orEmpty(), options, current)
         return SessionAction.Execute(
-            RecoverCommand(reference.first, reference.second, choice, InteractiveTexts["recoveryReason"], options.crashAfter),
+            RecoverCommand(
+                reference.first,
+                reference.second,
+                choice,
+                InteractiveTexts["recoveryReason"],
+                options.crashAfter,
+                requireSafeMode = options.mode == Mode.SAFE,
+            ),
             reference.second,
         )
     }

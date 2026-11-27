@@ -79,6 +79,15 @@ class MarketTest(unittest.TestCase):
         self.assertEqual(market.refresh(force=True)["status"], "check_error")
         self.assertEqual(self.active_revision(), self.previous)
 
+    def test_explicit_comparison_evaluates_when_automatic_updates_are_disabled(self):
+        market = self.configure(catalog="v2/catalog.json", auto_update=False)
+        pending, = market.refresh()["updates"]
+        self.assertEqual(pending["status"], "auto_update_disabled")
+        self.assertFalse(self.evaluations)
+        decision, = market.refresh(force=True, evaluate=True)["updates"]
+        self.assertEqual(decision["status"], "applied")
+        self.assertEqual(len(self.evaluations), 1)
+
     def test_malformed_candidate_does_not_change_active_version(self):
         market = self.configure(catalog="v2/catalog.json")
         catalog_path = self.registry / "v2/catalog.json"

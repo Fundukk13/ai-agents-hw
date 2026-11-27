@@ -5,6 +5,7 @@ import edu.hse.agent.llm.ModelClient
 import edu.hse.agent.llm.ScriptedModelClient
 import edu.hse.agent.models.CallRecord
 import edu.hse.agent.models.CallStatus
+import edu.hse.agent.models.Decision
 import edu.hse.agent.models.Message
 import edu.hse.agent.models.Mode
 import edu.hse.agent.models.Phase
@@ -386,6 +387,29 @@ class AgentTest {
         assertEquals(RunStatus.COMPLETED, recovered.status)
         assertEquals(2, recovered.calls.getValue("write").attempts)
         assertEquals("written", Files.readString(workspace.resolve("order.py")))
+    }
+
+    @Test fun `safe resume requires fresh approval for a retry saved by the old runtime`() {
+        val (workspace, policy, store) = fixture()
+        val write = call("write", "write_file", "path" to "order.py", "content" to "written")
+        val state = RunState(workspace = workspace.toString(), policyPath = policy.toString(), mode = Mode.SAFE)
+        state.batch = listOf(write)
+        state.calls[write.id] = CallRecord(write, approved = true, attempts = 1, retryPending = true)
+        state.decisions += Decision("action", write.id, "approve", "original attempt")
+        state.decisions += Decision("recovery", write.id, "retry", "retry recorded by the old runtime")
+        state.messages += reply(write)
+        store.save(state)
+        val file = workspace.resolve("order.py")
+        val original = Files.readString(file)
+        val runtime = AgentLoop(store, model(Message("assistant", "Done")))
+
+        val waiting = runtime.drive(state.runId)
+        assertEquals(RunStatus.WAITING_ACTION, waiting.status)
+        assertEquals(original, Files.readString(file))
+        val completed = runtime.actionDecision(state.runId, true, "approve retry")
+        assertEquals(RunStatus.COMPLETED, completed.status)
+        assertEquals(2, completed.calls.getValue(write.id).attempts)
+        assertEquals("written", Files.readString(file))
     }
 
     @Test fun `uncertain Bash cannot be retried but can be failed`() {

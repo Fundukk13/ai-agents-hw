@@ -143,7 +143,7 @@ def main():
         invoke(graphs, "/mode auto\n/tasks on\nИсправь скидку\n/approve\n/exit\n")
         first = runs(graphs)[0]
         assert first["status"] == "COMPLETED"
-        invoke(graphs, "/resume " + first["runId"] + "\nСнова проверь и исправь расчёт\n/approve\n/exit\n")
+        invoke(graphs, "/mode auto\n/resume " + first["runId"] + "\nСнова проверь и исправь расчёт\n/approve\n/exit\n")
         continued = runs(graphs)
         assert len(continued) == 1
         saved = continued[0]
@@ -156,7 +156,7 @@ def main():
         for task in saved["tasks"]:
             call = saved["calls"][task["result"]["callId"]]
             assert call["turn"] == 2 and call["taskId"] == task["id"]
-        report.append("PASS: /resume восстанавливает auto и Task Mode; следующий граф выполняется в том же диалоге с новым подтверждением плана и доказательствами текущего сообщения, прежний граф сохранён в taskHistory.\n")
+        report.append("PASS: /mode auto перед /resume сохраняет auto и Task Mode; следующий граф выполняется в том же диалоге с новым подтверждением плана и доказательствами текущего сообщения, прежний граф сохранён в taskHistory.\n")
 
         switched = folder("slash-mode-switch")
         invoke(switched, "/mode auto\nИсправь скидку\n/mode safe\nПроверь ещё раз\n/approve\n/approve\n/exit\n")
@@ -233,6 +233,34 @@ def main():
         assert runs(paused)[0]["status"] == "COMPLETED"
         report.append("PASS: EOF перед подтверждением не меняет файл; продолжение в новой сессии завершает тот же запуск.\n")
 
+        for resumed in (False, True):
+            tightened = folder("safe-resume-auto-plan" if resumed else "safe-pending-auto-plan")
+            original = digest(tightened / "workspace/order.py")
+            task = "/mode auto\n/tasks on\nИсправь скидку\n"
+            if resumed:
+                invoke(tightened, task + "/exit\n")
+                planned = runs(tightened)[0]
+                assert planned["status"] == "WAITING_PLAN" and planned["mode"] == "AUTO"
+                task = "/resume " + planned["runId"] + "\n"
+            else:
+                task += "/mode safe\n"
+            output = invoke(tightened, task + "/approve\n/exit\n").stdout
+            waiting = runs(tightened)[0]
+            assert waiting["status"] == "WAITING_ACTION" and waiting["mode"] == "SAFE"
+            assert waiting["batch"][waiting["batchIndex"]]["name"] == "write_file"
+            assert waiting["budget"]["used"]["sideEffects"] == 0
+            assert digest(tightened / "workspace/order.py") == original
+            assert any(record["call"]["name"] == "read_file" and record["status"] == "DONE"
+                       for record in waiting["calls"].values())
+            assert "Confirmation required:" in output and "Разрешить действие?" in output
+            invoke(tightened, "/resume " + waiting["runId"] + "\n/approve\n/exit\n")
+            waiting = runs(tightened)[0]
+            assert waiting["status"] == "WAITING_ACTION"
+            assert waiting["batch"][waiting["batchIndex"]]["name"] == "Bash"
+            assert waiting["budget"]["used"]["sideEffects"] == 1
+            assert (tightened / "workspace/order.py").read_text() == FIXED_ORDER
+        report.append("PASS: SAFE применяется к AUTO-плану и при переключении в текущей консоли, и при /resume. Чтение прошло сразу, запись и Bash потребовали отдельных подтверждений.\n")
+
         rejected = folder("rejected")
         original = digest(rejected / "workspace/order.py")
         invoke(rejected, "Исправь скидку\nn\nn\n/exit\n")
@@ -255,6 +283,23 @@ def main():
         assert runs(crashed)[0]["budget"]["used"]["sideEffects"] == before
         report.append("PASS: неопределённое действие не повторяется при EOF; явный abort завершает запуск без новых побочных эффектов.\n")
 
+        retried = folder("safe-retry")
+        invoke(retried, "/mode auto\n/debug crash-after write_file\n" + CONTROL_TASK + "\n", expected=86)
+        uncertain = runs(retried)[0]
+        file = retried / "workspace/order.py"
+        file.write_text(FIXED_ORDER + "\n# manual edit\n")
+        changed = digest(file)
+        spent = uncertain["budget"]["used"]["sideEffects"]
+        output = invoke(retried, "/recover retry " + uncertain["runId"] + "\n/exit\n").stdout
+        waiting = runs(retried)[0]
+        assert waiting["status"] == "WAITING_ACTION" and waiting["mode"] == "SAFE"
+        assert waiting["budget"]["used"]["sideEffects"] == spent
+        assert digest(file) == changed and "Разрешить действие?" in output
+        invoke(retried, "/resume " + waiting["runId"] + "\n/approve\n/exit\n")
+        assert (file.read_text()) == FIXED_ORDER
+        assert runs(retried)[0]["budget"]["used"]["sideEffects"] == spent + 1
+        report.append("PASS: /recover retry в SAFE запрашивает подтверждение перед повторной записью.\n")
+
         limited = folder("budget")
         (limited / "budget.json").write_text('{"modelRequests":0}')
         invoke(limited, "/budget load budget.json\nИсправь скидку\n/exit\n", expected=1)
@@ -262,10 +307,10 @@ def main():
         assert runs(limited)[0]["budget"]["used"]["modelRequests"] == 0
         report.append("PASS: исчерпание бюджета возвращает код 1 без обращения к модели.\n")
 
-    report.append("Interactive verification: 17 scenarios passed.")
+    report.append("Interactive verification: 20 scenarios passed.")
     target = PROJECT / "build/reports/interactive-verification.md"
     target.write_text("\n".join(report) + "\n")
-    print("Interactive verification: 17 scenarios passed.")
+    print("Interactive verification: 20 scenarios passed.")
     print("Report:", target)
 
 
