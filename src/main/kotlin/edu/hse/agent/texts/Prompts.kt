@@ -14,6 +14,7 @@ object Prompts {
     private val systemTemplate = PromptTemplate(TextResources.read("prompts/system.txt"))
     private val planRequiredTemplate = PromptTemplate(TextResources.read("prompts/plan-required.txt"))
     private val rejectionTemplate = PromptTemplate(TextResources.read("prompts/plan-rejected.txt"))
+    private val taskToolResultTemplate = PromptTemplate(TextResources.read("prompts/task-tool-result.txt"))
     private val currentTaskTemplate = PromptTemplate(TextResources.read("prompts/current-task.txt"))
     private val descriptions = json.parseToJsonElement(TextResources.read("prompts/tool-descriptions.json")).jsonObject
 
@@ -35,6 +36,8 @@ object Prompts {
     fun planRejected(reason: String): String = rejectionTemplate.render(mapOf("reason" to reason))
 
     fun currentTask(taskJson: String): String = currentTaskTemplate.render(mapOf("task_json" to taskJson))
+
+    fun taskToolResult(referenceJson: String): String = taskToolResultTemplate.render(mapOf("reference_json" to referenceJson))
 
     fun toolDescription(name: String): String = descriptions.string(name)
 }

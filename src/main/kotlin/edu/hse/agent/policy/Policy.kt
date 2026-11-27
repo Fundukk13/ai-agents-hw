@@ -64,11 +64,28 @@ class Policy(
         return path
     }
 
+    fun allowsMcp(
+        server: String,
+        tool: String,
+    ): Boolean = tool in config.mcpAllow[server].orEmpty()
+
+    fun checkExtension(
+        name: String,
+        state: RunState,
+        readOnly: Boolean,
+    ): CheckedAction {
+        require(name.startsWith("mcp_") || name in config.extensionAllow) { "Extension tool forbidden by policy: $name" }
+        require(readOnly || state.phase == Phase.EXECUTE) { "Extension tool is unavailable in Plan Mode: $name" }
+        return CheckedAction(confirmation = !readOnly && state.mode == Mode.SAFE)
+    }
+
     fun check(
         call: ToolCall,
         state: RunState,
+        additionalTools: Set<String> = emptySet(),
     ): CheckedAction {
-        val args = Schemas.arguments(call, state.tasksEnabled)
+        val plan = if (call.name == "submit_plan") Schemas.plan(state.tasksEnabled, additionalTools) else null
+        val args = Schemas.arguments(call, state.tasksEnabled, definition = plan)
         val readOnly = call.name in setOf("list_files", "read_file")
         if (state.phase ==
             Phase.PLAN
@@ -82,7 +99,7 @@ class Policy(
                     step.jsonObject
                         .getValue("tools")
                         .jsonArray
-                        .forEach { Schemas.definition(it.jsonPrimitive.content) }
+                        .forEach { if (it.jsonPrimitive.content !in additionalTools) Schemas.definition(it.jsonPrimitive.content) }
                 }
             }
             return CheckedAction()

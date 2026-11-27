@@ -6,7 +6,7 @@ import edu.hse.agent.models.RunState
 import edu.hse.agent.models.ToolCall
 
 class BudgetManager {
-    fun isSideEffect(name: String): Boolean = name in setOf("write_file", "delete_file", "Bash")
+    fun isSideEffect(name: String): Boolean = name in setOf("write_file", "delete_file", "Bash", "install_skill") || name.startsWith("mcp_")
 
     private fun check(
         name: String,

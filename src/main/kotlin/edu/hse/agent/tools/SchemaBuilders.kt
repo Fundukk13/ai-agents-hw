@@ -6,7 +6,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal fun textSchema() = buildJsonObject { put("type", "string") }
+internal fun textSchema(allowedValues: List<String> = emptyList()) =
+    buildJsonObject {
+        put("type", "string")
+        if (allowedValues.isNotEmpty()) put("enum", JsonArray(allowedValues.map(::JsonPrimitive)))
+    }
 
 internal fun arraySchema(
     items: JsonObject,

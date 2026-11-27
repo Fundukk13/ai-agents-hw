@@ -133,6 +133,14 @@ class TaskGraphTest {
             ).planDecision(planning.runId, true, "Approved")
         assertEquals(RunStatus.COMPLETED, completed.status)
         assertTrue(completed.tasks.all { it.status == TaskStatus.COMPLETED && it.result != null })
+        for (callId in listOf("read", "write", "bash")) {
+            assertTrue(
+                completed.messages.any {
+                    it.role == "user" && it.content.orEmpty().startsWith("Runtime tool-call reference") &&
+                        it.content.orEmpty().contains("\"call_id\": \"$callId\"")
+                },
+            )
+        }
         assertEquals(
             listOf("inspect", "modify", "test"),
             completed.calls.values
@@ -156,6 +164,37 @@ class TaskGraphTest {
         )
         assertEquals(3, TaskRenderer().render(completed.tasks).lines().count { it.startsWith("[x]") })
         assertEquals(completed.tasks, AgentLoop(store, model()).drive(completed.runId).tasks)
+    }
+
+    @Test
+    fun `batch results precede their visible call references and both files are created`() {
+        setup()
+        val taskPlan =
+            reply(
+                ToolCall(
+                    "plan",
+                    "submit_plan",
+                    """{"goal":"Write two files","steps":[{"id":"create","description":"Create a.txt and b.txt","depends_on":[],"tools":["write_file"],"verification_tool":"write_file"}],"risks":[],"assumptions":[],"done_when":"Both files exist"}""",
+                ),
+            )
+        val planned = AgentLoop(store, model(taskPlan)).start(workspace, policy, Mode.AUTO, "Write two files", tasksEnabled = true)
+        val writes =
+            reply(
+                call("first-write", "write_file", "path" to "a.txt", "content" to "A"),
+                call("second-write", "write_file", "path" to "b.txt", "content" to "B"),
+            )
+        val completed =
+            AgentLoop(store, model(writes, done("create", "second-write"), Message("assistant", "Done")))
+                .planDecision(planned.runId, true, "Approved")
+        val index = completed.messages.indexOfFirst { it.content.orEmpty().startsWith("Runtime tool-call references") }
+        assertTrue(index >= 2)
+        assertEquals(listOf("tool", "tool"), completed.messages.subList(index - 2, index).map { it.role })
+        assertTrue(completed.messages[index].content!!.contains("first-write"))
+        assertTrue(completed.messages[index].content!!.contains("second-write"))
+        assertEquals("A", Files.readString(workspace.resolve("a.txt")))
+        assertEquals("B", Files.readString(workspace.resolve("b.txt")))
+        assertEquals(2L, completed.budget.used.sideEffects)
+        assertEquals(RunStatus.COMPLETED, completed.status)
     }
 
     @Test

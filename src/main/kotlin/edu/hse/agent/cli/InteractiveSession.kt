@@ -33,6 +33,7 @@ class InteractiveSession(
             val line = readInput(current) ?: return leave(current, exitCode)
             if (line.isBlank()) continue
             try {
+                if (context.extensionCommand(line, current?.directory ?: options.stateDirectory, current?.state?.sessionId)) continue
                 when (val action = parser.parse(line, options, current)) {
                     is SessionAction.Configure -> {
                         options = action.options

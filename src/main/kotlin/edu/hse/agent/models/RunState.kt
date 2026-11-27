@@ -1,5 +1,6 @@
 package edu.hse.agent.models
 
+import edu.hse.agent.extensions.SkillSnapshot
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
@@ -32,4 +33,7 @@ data class RunState(
     var batchTaskId: String? = null,
     var taskFinalRequested: Boolean = false,
     var error: String? = null,
+    val sessionId: String = runId,
+    var skillSupport: Boolean = false,
+    val skills: MutableList<SkillSnapshot> = mutableListOf(),
 )

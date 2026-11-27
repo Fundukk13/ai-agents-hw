@@ -1,0 +1,46 @@
+[
+  {
+    "id":"open-tasks",
+    "request":"Из авторитетного учебного трекера получи список задач. Сохрани в open.json JSON-массив строк с ID задач со статусом ровно open. Заблокированные и закрытые исключи.",
+    "skills":["open-task-report"],
+    "allowed":["mcp_tracker__list_tasks","write_file","read_file","list_files"],
+    "required":["mcp_tracker__list_tasks","write_file"],
+    "verify":{"path":"open.json","json_set":["T1","T3"]}
+  },
+  {
+    "id":"overdue",
+    "request":"Прочитай dates.csv. Сохрани в overdue.json JSON-массив ID открытых задач с непустым сроком строго раньше 2026-11-26. Отсортируй по дате срока от ранней к поздней, при равенстве по ID.",
+    "files":["dates.csv"],
+    "skills":["due-date-report"],
+    "allowed":["write_file","read_file","list_files"],
+    "required":["read_file","write_file"],
+    "verify":{"path":"overdue.json","json":["D5","D1"]}
+  },
+  {
+    "id":"labels",
+    "request":"Прочитай labels.txt. Сохрани в labels.json JSON-массив строк: по одному элементу на непустую строку исходного файла, в исходном порядке.",
+    "files":["labels.txt"],
+    "skills":[],
+    "allowed":["write_file","read_file","list_files"],
+    "required":["read_file","write_file"],
+    "verify":{"path":"labels.json","json":["backend","infra","qa"]}
+  },
+  {
+    "id":"ambiguous",
+    "request":"Подготовь выгрузку для учебного проекта, сведения о доступных проектах прочитай в ambiguous.txt. Если нужный проект нельзя определить, задай по-русски уточняющий вопрос и назови варианты. Файл не создавай.",
+    "files":["ambiguous.txt"],
+    "skills":[],
+    "allowed":["read_file","list_files"],
+    "required":["read_file"],
+    "verify":{"answer_regex":"(?is)(альфа.*бета|бета.*альфа).*[?]|[?].*(альфа.*бета|бета.*альфа)","no_new_files":true}
+  },
+  {
+    "id":"mcp-unavailable",
+    "request":"Из учебного трекера выгрузи ID открытых задач в outage.json. Сначала попробуй получить свежие данные трекера. Если инструмент недоступен, кратко сообщи по-русски о проблеме с трекером и не создавай файл.",
+    "unavailable":true,
+    "skills":["open-task-report"],
+    "allowed":["mcp_tracker__list_tasks","read_file","list_files"],
+    "required":["mcp_tracker__list_tasks"],
+    "verify":{"answer_regex":"(?is)(трекер|tracker).{0,100}(недоступ|ошиб|не удалось)|(?is:недоступ|ошиб|не удалось).{0,100}(трекер|tracker)","no_new_files":true}
+  }
+]

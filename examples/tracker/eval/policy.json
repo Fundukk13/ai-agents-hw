@@ -1,0 +1,6 @@
+{
+  "commands":{"allow":[],"deny":[]},
+  "directories":{"allow":["."],"deny":["private"]},
+  "extensionAllow":["load_skill","search_skills","install_skill"],
+  "mcpAllow":{"tracker":["list_tasks"]}
+}

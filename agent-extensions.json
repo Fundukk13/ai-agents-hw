@@ -1,0 +1,5 @@
+{
+  "skillRoots": ["examples/tracker/skills"],
+  "mcpServers": [{"name":"tracker","command":["python3","-I","-B","examples/tracker/mcp/server.py","examples/tracker/mcp/tasks.json"],"timeoutMillis":3000}],
+  "marketConfig": "examples/tracker/market/config.json"
+}

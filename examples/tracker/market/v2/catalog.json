@@ -1,0 +1,18 @@
+{
+  "skills": [
+    {
+      "name": "open-task-report",
+      "description": "Выгрузка открытых задач учебного трекера и сохранение ID в JSON.",
+      "version": "2.0.0",
+      "revision": "770c2cacce49e3aa9c17c0d40a1cfae09d2bc3404886fb8232243c429fe929ee",
+      "address": "v2/open-task-report/SKILL.md"
+    },
+    {
+      "name": "owner-directory",
+      "description": "Справочник ответственных за задачи учебного трекера, owner directory.",
+      "version": "1.0.0",
+      "revision": "d34b40e29fc2c679172cb0d0beb8d6a3654ae9b94ef70e3146afd2c342b7117a",
+      "address": "v2/owner-directory/SKILL.md"
+    }
+  ]
+}

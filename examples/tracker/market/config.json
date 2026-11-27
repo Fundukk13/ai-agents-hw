@@ -1,0 +1,10 @@
+{
+  "state": "../../../.runs/market",
+  "source": {
+    "name": "учебный маркет",
+    "root": ".",
+    "catalog": "v1/catalog.json",
+    "check": true,
+    "auto_update": true
+  }
+}

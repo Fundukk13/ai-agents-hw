@@ -9,4 +9,5 @@ data class Message(
     val toolCalls: List<ToolCall> = emptyList(),
     val toolCallId: String? = null,
     val reasoning: String? = null,
+    val usage: ModelUsage? = null,
 )

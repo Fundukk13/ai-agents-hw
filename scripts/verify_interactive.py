@@ -25,7 +25,9 @@ def main():
         def folder(name):
             directory = root / name
             directory.mkdir()
-            shutil.copytree(PROJECT / "workspace", directory / "workspace")
+            (directory / "workspace").mkdir()
+            for name in ("order.py", "test_order.py"):
+                shutil.copy(PROJECT / "workspace" / name, directory / "workspace" / name)
             shutil.copy(PROJECT / "policy.json", directory / "policy.json")
             return directory
 

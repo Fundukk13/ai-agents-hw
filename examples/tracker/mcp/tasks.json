@@ -1,0 +1,6 @@
+[
+  {"id":"T1","status":"open","owner":"Ира"},
+  {"id":"T2","status":"closed","owner":"Лев"},
+  {"id":"T3","status":"open","owner":"Ира"},
+  {"id":"T4","status":"blocked","owner":"Майя"}
+]

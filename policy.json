@@ -9,5 +9,7 @@
   },
   "bashTimeoutMillis": 10000,
   "maxOutputBytes": 65536,
-  "maxFileBytes": 1048576
+  "maxFileBytes": 1048576,
+  "extensionAllow": ["load_skill", "search_skills", "install_skill"],
+  "mcpAllow": {"tracker": ["list_tasks"]}
 }

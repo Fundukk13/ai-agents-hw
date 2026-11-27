@@ -25,3 +25,6 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+.eval.lock
+/evidence/hw2/

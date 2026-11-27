@@ -19,7 +19,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 class TaskManager {
-    fun fromPlan(plan: JsonObject): List<AgentTask> {
+    fun fromPlan(
+        plan: JsonObject,
+        additionalTools: Set<String> = emptySet(),
+    ): List<AgentTask> {
         val tasks =
             plan.getValue("steps").jsonArray.map { value ->
                 val step = value.jsonObject
@@ -33,7 +36,7 @@ class TaskManager {
             }
         require(tasks.isNotEmpty()) { "Task plan must not be empty" }
         require(tasks.map { it.id }.distinct().size == tasks.size) { "Duplicate task id" }
-        val names = ToolRegistry.definitions.map { it.name }.toSet()
+        val names = ToolRegistry.definitions.map { it.name }.toSet() + additionalTools
         val ids = tasks.map { it.id }.toSet()
         tasks.forEach { task ->
             require(Regex("[A-Za-z0-9_-]{1,64}").matches(task.id) && task.description.isNotBlank()) { "Invalid task id or description" }

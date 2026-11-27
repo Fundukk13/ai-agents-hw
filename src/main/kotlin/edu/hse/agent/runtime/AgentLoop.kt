@@ -3,6 +3,9 @@ package edu.hse.agent.runtime
 import edu.hse.agent.budget.BudgetExceeded
 import edu.hse.agent.budget.BudgetManager
 import edu.hse.agent.budget.ResultLimiter
+import edu.hse.agent.extensions.EventJournal
+import edu.hse.agent.extensions.ExtensionConfig
+import edu.hse.agent.extensions.RunExtensions
 import edu.hse.agent.llm.ModelClient
 import edu.hse.agent.models.BudgetLimits
 import edu.hse.agent.models.BudgetState
@@ -27,7 +30,13 @@ import edu.hse.agent.tools.Schemas
 import edu.hse.agent.tools.ToolExecutor
 import edu.hse.agent.tools.failure
 import edu.hse.agent.tools.success
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.nio.file.Path
 
 class AgentLoop(
@@ -38,6 +47,9 @@ class AgentLoop(
     private val onCreated: (RunState) -> Unit = {},
     private val onProgress: (RunState, String) -> Unit = { _, _ -> },
     private val afterBudgetDebit: (String) -> Unit = {},
+    private val journal: EventJournal? = null,
+    private val extensions: ExtensionConfig? = null,
+    private val sessionId: String? = null,
 ) {
     private val taskManager = TaskManager()
     private val budgets = BudgetManager()
@@ -56,6 +68,14 @@ class AgentLoop(
         require(!store.directory.startsWith(policy.root)) { "State directory must be outside workspace" }
         val state =
             RunState(
+                runId =
+                    java.util.UUID
+                        .randomUUID()
+                        .toString(),
+                sessionId =
+                    sessionId ?: java.util.UUID
+                        .randomUUID()
+                        .toString(),
                 workspace = policy.root.toString(),
                 policyPath = policy.file.toString(),
                 mode = mode,
@@ -67,6 +87,8 @@ class AgentLoop(
         val phaseInstruction = if (plan || tasksEnabled) Prompts.planning else Prompts.execution
         state.messages += Message("system", Prompts.system(phaseInstruction, policy.config.commands.allow, policy.config.directories.deny))
         if (tasksEnabled) state.messages += Message("system", Prompts.taskMode)
+        event(state, "user_request") { put("text", task) }
+        RunExtensions.snapshot(extensions, state, journal)
         state.messages += Message("user", task)
         store.locked(state.runId) { store.save(state) }
         onCreated(state)
@@ -127,6 +149,7 @@ class AgentLoop(
             if (taskMode) state.messages += Message("system", Prompts.taskMode)
             state.messages += Message("user", task)
             store.save(state)
+            event(state, "user_request") { put("text", task) }
             advance(state)
         }
 
@@ -141,12 +164,18 @@ class AgentLoop(
             val record = state.calls.getValue(state.batch[state.batchIndex].id)
             require(record.status == CallStatus.WAITING_CONFIRMATION)
             state.decisions += Decision("action", record.call.id, if (approve) "approve" else "reject", reason)
+            event(state, if (approve) "tool_approved" else "tool_refused") {
+                put("tool", record.call.name)
+                put("call_id", record.call.id)
+                put("reason", reason)
+            }
             if (approve) {
                 record.approved = true
                 record.status = CallStatus.PENDING
             } else {
                 try {
                     saveResult(state, record, failure("User rejected action: $reason"))
+                    recordToolResult(state, record)
                 } catch (e: BudgetExceeded) {
                     return@locked exhausted(state, e)
                 }
@@ -165,6 +194,10 @@ class AgentLoop(
             val state = store.load(id)
             require(state.status == RunStatus.WAITING_PLAN) { "Run is not waiting for plan approval" }
             state.decisions += Decision("plan", id, if (approve) "approve" else "reject", reason)
+            event(state, "plan_decision") {
+                put("approved", approve)
+                put("reason", reason)
+            }
             if (approve) {
                 state.phase = Phase.EXECUTE
                 state.messages += Message("user", Prompts.planApproved)
@@ -222,6 +255,12 @@ class AgentLoop(
                 }
             }
             state.decisions += Decision("recovery", record.call.id, choice, reason)
+            event(state, "recovery_decision") {
+                put("tool", record.call.name)
+                put("call_id", record.call.id)
+                put("choice", choice)
+                put("reason", reason)
+            }
             store.save(state)
             advance(state)
         }
@@ -236,12 +275,25 @@ class AgentLoop(
                     second.arguments
             }
 
-    private fun advance(state: RunState): RunState =
-        try {
-            advanceLoop(state)
-        } catch (e: BudgetExceeded) {
-            exhausted(state, e)
+    private fun advance(state: RunState): RunState {
+        if (state.status != RunStatus.RUNNING) return state
+        val result =
+            RunExtensions(extensions, state, journal).use { extra ->
+                try {
+                    val policy = Policy(Path.of(state.workspace), Path.of(state.policyPath))
+                    extra.discover(policy)
+                    advanceLoop(state, extra, policy)
+                } catch (e: BudgetExceeded) {
+                    exhausted(state, e)
+                }
+            }
+        event(state, "run_status") {
+            put("status", result.status.name)
+            put("error", result.error)
+            if (result.status == RunStatus.COMPLETED) put("answer", result.messages.lastOrNull()?.content)
         }
+        return result
+    }
 
     private fun exhausted(
         state: RunState,
@@ -254,8 +306,13 @@ class AgentLoop(
         return state
     }
 
-    private fun advanceLoop(state: RunState): RunState {
-        if (state.status != RunStatus.RUNNING) return state
+    private fun advanceLoop(
+        state: RunState,
+        extra: RunExtensions,
+        initialPolicy: Policy,
+    ): RunState {
+        val extraDefinitions = extra.definitions(initialPolicy)
+        val extraNames = extraDefinitions.map { it.name }.toSet()
         while (state.status == RunStatus.RUNNING) {
             if (state.batchIndex < state.batch.size) {
                 val call = state.batch[state.batchIndex]
@@ -281,6 +338,10 @@ class AgentLoop(
                         state.calls[call.id] = it
                         if (state.phase == Phase.PLAN) state.planningCallIds += call.id
                         store.save(state)
+                        event(state, "tool_call") {
+                            extra.details(call).forEach { (key, value) -> put(key, value) }
+                            put("arguments", parsed(call.arguments))
+                        }
                     }
                 if (current.status == CallStatus.STARTED) {
                     state.status = RunStatus.NEEDS_RECOVERY
@@ -303,15 +364,19 @@ class AgentLoop(
                     policy = Policy(Path.of(state.workspace), Path.of(state.policyPath))
                     require(!store.directory.startsWith(policy.root)) { "State directory must be outside workspace" }
                     if (state.tasksEnabled && state.phase == Phase.EXECUTE) taskManager.check(state, call)
-                    checked = policy.check(call, state)
+                    checked = if (RunExtensions.manages(call.name)) extra.check(call, policy) else policy.check(call, state, extraNames)
                 } catch (e: Exception) {
+                    event(state, "tool_refused") {
+                        extra.details(call).forEach { (key, value) -> put(key, value) }
+                        put("reason", e.message)
+                    }
                     complete(state, current, failure(e.message ?: "Invalid tool call"))
                     continue
                 }
                 if (call.name == "submit_plan") {
                     try {
-                        val planValue = Schemas.arguments(call, state.tasksEnabled)
-                        val tasks = if (state.tasksEnabled) taskManager.fromPlan(planValue) else emptyList()
+                        val planValue = Schemas.arguments(call, definition = Schemas.plan(state.tasksEnabled, extraNames))
+                        val tasks = if (state.tasksEnabled) taskManager.fromPlan(planValue, extraNames) else emptyList()
                         state.plan = planValue
                         state.tasks.clear()
                         state.tasks.addAll(tasks)
@@ -338,17 +403,28 @@ class AgentLoop(
                     current.status = CallStatus.WAITING_CONFIRMATION
                     state.status = RunStatus.WAITING_ACTION
                     store.save(state)
+                    event(state, "tool_waiting_confirmation") {
+                        extra.details(call).forEach { (key, value) -> put(key, value) }
+                    }
                     return state
                 }
                 budgets.attempt(state, current)
                 current.status = CallStatus.STARTED
                 current.attempts++
                 store.save(state)
+                event(state, "tool_started") {
+                    extra.details(call).forEach { (key, value) -> put(key, value) }
+                    put("attempt", current.attempts)
+                }
                 onProgress(state, "Инструмент ${call.name}")
                 afterBudgetDebit(call.name)
                 val result =
                     try {
-                        toolExecutor.execute(call, checked, policy, budgets.resultAllowance(state))
+                        if (RunExtensions.manages(call.name)) {
+                            extra.execute(call)
+                        } else {
+                            toolExecutor.execute(call, checked, policy, budgets.resultAllowance(state))
+                        }
                     } catch (e: Exception) {
                         failure(e.message ?: "Tool failed")
                     }
@@ -356,6 +432,7 @@ class AgentLoop(
                 complete(state, current, result)
                 continue
             }
+            appendTaskReferences(state)
             state.batch = emptyList()
             state.batchIndex = 0
             if (state.phase == Phase.PLAN && state.plan != null) {
@@ -372,43 +449,45 @@ class AgentLoop(
             store.save(state)
             onProgress(state, "Запрос к модели")
             afterBudgetDebit("model")
+            val requestNumber = state.budget.used.modelRequests
+            event(state, "model_request") { put("request", requestNumber) }
             val reply =
                 try {
                     model.respond(
                         state.messages.toList(),
-                        Schemas.tools
-                            .map {
-                                if (state.tasksEnabled && state.phase == Phase.PLAN &&
-                                    it.name == "submit_plan"
-                                ) {
-                                    Schemas.taskPlan
-                                } else {
-                                    it
-                                }
-                            }.filter {
-                                if (state.phase ==
-                                    Phase.PLAN
-                                ) {
-                                    it.name in setOf("list_files", "read_file", "submit_plan")
+                        (Schemas.tools + extraDefinitions)
+                            .filter {
+                                if (state.phase == Phase.PLAN) {
+                                    it.name in setOf("list_files", "read_file", "submit_plan", "load_skill", "search_skills")
                                 } else {
                                     it.name != "submit_plan" && (it.name != "complete_task" || state.tasksEnabled) &&
                                         (!state.tasksEnabled || state.currentTaskId != null)
                                 }
-                            },
+                            }.map { if (it.name == "submit_plan") Schemas.plan(state.tasksEnabled, extraNames) else it },
                     )
                 } catch (e: Exception) {
                     state.modelRequestPending = false
                     state.error = e.message ?: "Model request failed"
+                    event(state, "model_error") {
+                        put("request", requestNumber)
+                        put("error", state.error)
+                    }
                     store.save(state)
                     return state
                 }
             state.modelRequestPending = false
+            event(state, "model_usage") {
+                put("request", requestNumber)
+                put("input_tokens", reply.usage?.inputTokens?.let(::JsonPrimitive) ?: JsonNull)
+                put("output_tokens", reply.usage?.outputTokens?.let(::JsonPrimitive) ?: JsonNull)
+                put("cached_input_tokens", reply.usage?.cachedInputTokens?.let(::JsonPrimitive) ?: JsonNull)
+            }
             require(reply.role == "assistant") { "Model must return an assistant message" }
             state.error = null
             if (reply.toolCalls.isEmpty()) {
                 state.messages += reply
                 if (state.phase == Phase.PLAN) {
-                    if (requestPlanRepair(state)) continue
+                    if (requestPlanRepair(state, extraNames)) continue
                     state.status = RunStatus.FAILED
                     state.error = "Plan Mode ended without a structured submit_plan result"
                 } else if (state.tasksEnabled && state.tasks.any { it.status != TaskStatus.COMPLETED }) {
@@ -442,10 +521,13 @@ class AgentLoop(
         return state
     }
 
-    private fun requestPlanRepair(state: RunState): Boolean {
+    private fun requestPlanRepair(
+        state: RunState,
+        extraNames: Set<String>,
+    ): Boolean {
         if (state.planRepairAttempts >= 2) return false
         state.planRepairAttempts++
-        val definition = if (state.tasksEnabled) Schemas.taskPlan else Schemas.definition("submit_plan")
+        val definition = Schemas.plan(state.tasksEnabled, extraNames)
         state.messages += Message("user", Prompts.planRequired(json.encodeToString(definition.schema)))
         store.save(state)
         return true
@@ -458,6 +540,7 @@ class AgentLoop(
     ) {
         saveResult(state, record, result)
         store.save(state)
+        recordToolResult(state, record)
         onProgress(state, "Результат ${record.call.name}")
         appendResult(state, record.call, requireNotNull(record.result))
     }
@@ -478,6 +561,54 @@ class AgentLoop(
     ) {
         record.result = boundedResult(state, result)
         record.status = CallStatus.DONE
+    }
+
+    private fun appendTaskReferences(state: RunState) {
+        if (!state.tasksEnabled || state.phase != Phase.EXECUTE) return
+        val references =
+            state.batch.mapNotNull { call ->
+                val record = state.calls[call.id]
+                if (record == null || record.taskId != state.currentTaskId ||
+                    record.turn != state.conversationTurn || record.attempts == 0
+                ) {
+                    null
+                } else {
+                    buildJsonObject {
+                        put("task_id", record.taskId)
+                        put("call_id", call.id)
+                        put("tool", call.name)
+                    }
+                }
+            }
+        if (references.isNotEmpty()) {
+            state.messages += Message("user", Prompts.taskToolResult(json.encodeToString(JsonArray(references))))
+        }
+    }
+
+    private fun recordToolResult(
+        state: RunState,
+        record: CallRecord,
+    ) {
+        val call = record.call
+        event(state, "tool_result") {
+            put("tool", call.name)
+            put("call_id", call.id)
+            if (call.name.startsWith("mcp_") && "__" in call.name) {
+                put("server", call.name.removePrefix("mcp_").substringBefore("__"))
+                put("mcp_tool", call.name.substringAfter("__"))
+            }
+            put("result", parsed(requireNotNull(record.result)))
+        }
+    }
+
+    private fun parsed(value: String): JsonElement = runCatching { json.parseToJsonElement(value) }.getOrElse { JsonPrimitive(value) }
+
+    private inline fun event(
+        state: RunState,
+        type: String,
+        data: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
+    ) {
+        journal?.record(state, type, buildJsonObject(data))
     }
 
     private fun appendResult(
